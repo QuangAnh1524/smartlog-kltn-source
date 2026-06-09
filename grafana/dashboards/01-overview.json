@@ -1,0 +1,100 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Tổng số dịch vụ theo dõi",
+      "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+      "id": 1,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "count(count by (service) (count_over_time({level=\"SCORE\"}[15m])))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "none"},
+      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "blue"}, "unit": "short"}}
+    },
+    {
+      "type": "stat",
+      "title": "Total events/15m (toàn pipeline)",
+      "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+      "id": 2,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(count_over_time({service=~\".+\", level!=\"SCORE\"}[15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "green"}, "unit": "short"}}
+    },
+    {
+      "type": "stat",
+      "title": "Reject ratio (15m)",
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+      "id": 3,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "100 * sum(count_over_time({service=\"REJECTED_LOGS\"}[15m])) / sum(count_over_time({service=~\".+\", level!=\"SCORE\"}[15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"}, "unit": "percent", "decimals": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": 0}, {"color": "orange", "value": 20}, {"color": "red", "value": 50}]}}}
+    },
+    {
+      "type": "stat",
+      "title": "Throughput hiện tại (events/s)",
+      "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+      "id": 4,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(rate({service=~\".+\", level!=\"SCORE\"}[1m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value"},
+      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "purple"}, "unit": "short", "decimals": 1}}
+    },
+    {
+      "type": "timeseries",
+      "title": "HealthScore theo dịch vụ (real-time)",
+      "gridPos": {"h": 10, "w": 24, "x": 0, "y": 4},
+      "id": 5,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "avg by (service) (avg_over_time({level=\"SCORE\"} | json total_score | unwrap total_score | __error__=\"\" [5m]))", "refId": "A", "legendFormat": "{{service}}"}
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 10},
+          "thresholds": {"mode": "absolute", "steps": [
+            {"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}
+          ]},
+          "min": 0, "max": 100, "unit": "short"
+        }
+      },
+      "options": {"legend": {"displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "min", "max"]}}
+    },
+    {
+      "type": "timeseries",
+      "title": "Tốc độ ingest log (events/giây) theo dịch vụ",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 14},
+      "id": 7,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum by (service) (rate({service=~\".+\", level!=\"SCORE\"}[1m]))", "refId": "A", "legendFormat": "{{service}}"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"drawStyle": "line", "fillOpacity": 30}}}
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 38,
+  "style": "light",
+  "tags": ["smartlog", "overview"],
+  "templating": {"list": []},
+  "time": {"from": "now-1h", "to": "now"},
+  "timezone": "Asia/Ho_Chi_Minh",
+  "title": "01. Service Health Overview",
+  "uid": "smartlog-overview",
+  "version": 3
+}

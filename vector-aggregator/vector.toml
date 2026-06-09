@@ -1,0 +1,304 @@
+# =============================================================
+# VECTOR AGGREGATOR — Nhận Kafka, phân loại Maturity, ghi Loki
+# =============================================================
+
+data_dir = "/var/lib/vector"
+
+# -------------------------------------------------------------
+# 1. SOURCE — Đọc từ Kafka
+# -------------------------------------------------------------
+[sources.from_kafka]
+type = "kafka"
+bootstrap_servers = "kafka:9092"
+group_id = "vector-aggregator-main"
+topics = ["raw-logs"]
+decoding.codec = "json"
+auto_offset_reset = "earliest"
+
+# -------------------------------------------------------------
+# 2. TRANSFORM — Parse + phân loại Maturity (L0..L5)
+# -------------------------------------------------------------
+[transforms.classify]
+type = "remap"
+inputs = ["from_kafka"]
+drop_on_error = false
+source = '''
+  # Mặc định kém nhất
+  .maturity = "L5_MEANINGLESS"
+  .log_type = "unknown"
+  .parsed_ok = false
+
+  raw = string!(.raw_message)
+
+  # ============ STEP 1: thử parse JSON ============
+  parsed_json, json_err = parse_json(raw)
+  if json_err == null && is_object(parsed_json) {
+      merged, merge_err = merge(., parsed_json)
+      if merge_err == null {
+          . = merged
+      }
+
+      has_trace = exists(.traceId) || exists(.trace_id) || exists(.spanId)
+      has_metric = exists(.latencyms) || exists(.latency_ms) || exists(.duration_ms)
+      has_severity = exists(.severity) || exists(.level)
+      has_timestamp = exists(.timestamp)
+
+      if has_trace && has_metric {
+          .maturity = "L0_IDEAL"
+      } else if has_trace {
+          .maturity = "L1_TRACE"
+      } else if has_severity && has_timestamp {
+          .maturity = "L2_BASIC"
+      } else {
+          .maturity = "L4_FALSE_NEGATIVE"
+      }
+      .log_type = "json"
+      .parsed_ok = true
+  }
+
+  # ============ STEP 2: Regex Cascade cho log text ============
+  if .parsed_ok == false {
+      re_dm_a = r'^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[,\.]\d+)\s+\[(?P<lvl>\w+)\]\s+\((?P<logger>[^)]+)\):(?P<line>\d+)\s+-\s+(?P<body>.*)$'
+      re_dm_b = r'^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+\[(?P<thread>[^\]]+)\]\s+(?P<logger>\S+)\s+Line\s+(?P<line>\d+)\s+-\s+(?P<lvl>\w+)\s+-+\s*(?P<body>.*)$'
+      re_p2a = r'^(?P<dd>\d{2})/(?P<mm>\d{2})/(?P<yyyy>\d{4})\s+(?P<hh>\d{2}):(?P<mi>\d{2}):(?P<ss>\d{2})\s+(?P<lvl>\w+)\s+(?P<logger>\S+):\s+(?P<body>.*)$'
+      re_smsmo = r'^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[,.]\d+)-+>(?P<body>[\s\S]*)$'
+      re_ts = r'^(?P<ts>\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}[,.\d]*)\s*(?P<body>[\s\S]*)$'
+
+      p1, e1 = parse_regex(raw, re_dm_a)
+      p2, e2 = parse_regex(raw, re_dm_b)
+      p3, e3 = parse_regex(raw, re_p2a)
+      p4, e4 = parse_regex(raw, re_smsmo)
+      p5, e5 = parse_regex(raw, re_ts)
+
+      if e1 == null {
+          .maturity = "L3_LEGACY"
+          .log_type = "text_legacy"
+          .parsed_ok = true
+          .timestamp = p1.ts
+          .severity = p1.lvl
+          .logger = p1.logger
+          .body = p1.body
+      } else if e2 == null {
+          .maturity = "L3_LEGACY"
+          .log_type = "text_legacy"
+          .parsed_ok = true
+          .timestamp = p2.ts
+          .severity = p2.lvl
+          .logger = p2.logger
+          .body = p2.body
+      } else if e3 == null {
+          .maturity = "L3_LEGACY"
+          .log_type = "text_legacy"
+          .parsed_ok = true
+          .timestamp = string!(p3.yyyy) + "-" + string!(p3.mm) + "-" + string!(p3.dd) + " " + string!(p3.hh) + ":" + string!(p3.mi) + ":" + string!(p3.ss)
+          .severity = p3.lvl
+          .logger = p3.logger
+          .body = p3.body
+      } else if e4 == null {
+          .maturity = "L4_FALSE_NEGATIVE"
+          .log_type = "text_legacy"
+          .timestamp = p4.ts
+          .body = p4.body
+          body_str = string!(p4.body)
+          body_lc = downcase(body_str)
+          if contains(body_lc, "fail") || contains(body_lc, "error") || contains(body_lc, "exception") {
+              .severity = "CRITICAL_SUSPECT"
+          } else if contains(body_lc, "success") {
+              .severity = "INFO_SUSPECT"
+          } else {
+              .severity = "UNKNOWN"
+          }
+      } else if e5 == null {
+          .maturity = "L4_FALSE_NEGATIVE"
+          .log_type = "text_legacy"
+          .timestamp = p5.ts
+          .body = p5.body
+          .severity = "UNKNOWN"
+      } else {
+          .maturity = "L5_MEANINGLESS"
+          .body = raw
+          .severity = "REJECT"
+      }
+  }
+'''
+
+# -------------------------------------------------------------
+# 3. ROUTE — Tách stream normal / rejected
+# -------------------------------------------------------------
+[transforms.route_quality]
+type = "route"
+inputs = ["classify"]
+route.rejected = '.maturity == "L4_FALSE_NEGATIVE" || .maturity == "L5_MEANINGLESS"'
+route.normal = '.maturity != "L4_FALSE_NEGATIVE" && .maturity != "L5_MEANINGLESS"'
+
+# -------------------------------------------------------------
+# 4. NORMALIZE — Stream normal (L0..L3)
+# -------------------------------------------------------------
+[transforms.normalize_normal]
+type = "remap"
+inputs = ["route_quality.normal"]
+drop_on_error = false
+source = '''
+  .service = string!(.service_name)
+
+  # severity → upcase + map về 5 mức chuẩn
+  if exists(.severity) {
+      sev_str = to_string(.severity) ?? "INFO"
+      .severity = upcase(sev_str)
+  } else if exists(.level) {
+      lvl_str = to_string(.level) ?? "INFO"
+      .severity = upcase(lvl_str)
+  } else {
+      .severity = "INFO"
+  }
+  if .severity == "WARNING" { .severity = "WARN" }
+  if .severity == "FATAL" || .severity == "SEVERE" || .severity == "CRITICAL" { .severity = "ERROR" }
+  if .severity == "TRACE" { .severity = "DEBUG" }
+
+  # timestamp gốc của log (để phân tích) — không dùng làm event time cho Loki
+  ts_str = ""
+  if exists(.timestamp) {
+      ts_str = to_string(.timestamp) ?? ""
+  }
+  .event_timestamp = parse_timestamp(ts_str, "%Y-%m-%d %H:%M:%S%.f") ??
+                     parse_timestamp(ts_str, "%Y-%m-%dT%H:%M:%S%.f%z") ??
+                     parse_timestamp(ts_str, "%Y-%m-%d %H:%M:%S") ??
+                     parse_timestamp(ts_str, "%Y-%m-%dT%H:%M:%SZ") ??
+                     now()
+
+  # Loki event time = lúc ingest (now) → query [5m]/[15m] hoạt động bình thường
+  .timestamp = now()
+
+  # latencyms
+  if exists(.latencyms) {
+      .latencyms = to_int(.latencyms) ?? 0
+  } else if exists(.latency_ms) {
+      .latencyms = to_int(.latency_ms) ?? 0
+  } else if exists(.duration_ms) {
+      .latencyms = to_int(.duration_ms) ?? 0
+  } else {
+      .latencyms = 0
+  }
+
+  # body → message
+  if exists(.body) {
+      .message = to_string(.body) ?? ""
+  } else {
+      .message = to_string(.raw_message) ?? ""
+  }
+
+  # host
+  if exists(.source_host) {
+      .host = to_string(.source_host) ?? "unknown"
+  } else {
+      .host = "unknown"
+  }
+'''
+
+# -------------------------------------------------------------
+# 5. NORMALIZE — Stream rejected (L4-L5)
+# -------------------------------------------------------------
+[transforms.normalize_rejected]
+type = "remap"
+inputs = ["route_quality.rejected"]
+drop_on_error = false
+source = '''
+  .original_service = string!(.service_name)
+  .service = "REJECTED_LOGS"
+
+  if .maturity == "L4_FALSE_NEGATIVE" {
+      .severity = "CRITICAL_DEV_NEED_TO_UPDATE_CODE"
+  } else {
+      .severity = "REJECT_LOG"
+  }
+
+  .timestamp = now()
+
+  if exists(.source_host) {
+      .host = to_string(.source_host) ?? "unknown"
+  } else {
+      .host = "unknown"
+  }
+
+  if exists(.body) {
+      .message = to_string(.body) ?? ""
+  } else {
+      .message = to_string(.raw_message) ?? ""
+  }
+'''
+
+# -------------------------------------------------------------
+# 6. SINK — Loki (2 stream khác label)
+# -------------------------------------------------------------
+[sinks.to_loki_normal]
+type = "loki"
+inputs = ["normalize_normal"]
+endpoint = "http://loki:3100"
+encoding.codec = "json"
+out_of_order_action = "accept"
+
+[sinks.to_loki_normal.labels]
+service = "{{ service }}"
+level = "{{ severity }}"
+maturity = "{{ maturity }}"
+
+[sinks.to_loki_rejected]
+type = "loki"
+inputs = ["normalize_rejected"]
+endpoint = "http://loki:3100"
+encoding.codec = "json"
+out_of_order_action = "accept"
+
+[sinks.to_loki_rejected.labels]
+service = "{{ service }}"
+level = "{{ severity }}"
+maturity = "{{ maturity }}"
+original = "{{ original_service }}"
+
+# -------------------------------------------------------------
+# 7. API
+# -------------------------------------------------------------
+[api]
+enabled = true
+address = "0.0.0.0:8686"
+
+# =============================================================
+# 8. AI ENRICHER ROUTE — ERROR logs -> AI for severity/RCA hints
+# =============================================================
+
+[transforms.filter_for_ai]
+type = "filter"
+inputs = ["normalize_normal"]
+condition = '.severity == "ERROR" && (contains(string!(.message), "Exception") || contains(string!(.message), "Error") || contains(string!(.message), "timeout") || contains(string!(.message), "refused") || contains(string!(.message), "unavailable") || contains(string!(.message), "FATAL") || contains(string!(.message), "OutOfMemory"))'
+
+[transforms.sample_errors_for_ai]
+type = "sample"
+inputs = ["filter_for_ai"]
+rate = 30
+
+[transforms.shape_for_ai]
+type = "remap"
+inputs = ["sample_errors_for_ai"]
+source = '''
+  msg = string!(.message)
+  if length(msg) > 2000 { msg = slice!(msg, 0, 2000) }
+  svc = string!(.service)
+  lvl = string!(.severity)
+  . = { "service": svc, "message": msg, "level": lvl }
+'''
+
+[sinks.to_ai_enricher]
+type = "http"
+inputs = ["shape_for_ai"]
+uri = "http://ai-enricher:8000/enrich"
+method = "post"
+encoding.codec = "json"
+framing.method = "character_delimited"
+framing.character_delimited.delimiter = ","
+
+[sinks.to_ai_enricher.batch]
+max_events = 5
+timeout_secs = 30
+
+[sinks.to_ai_enricher.request]
+timeout_secs = 120

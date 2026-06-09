@@ -1,0 +1,48 @@
+loki:
+  url: http://loki:3100
+  query_timeout_sec: 30
+  query_window_minutes: 15
+
+scoring:
+  interval_sec: 300
+  push_back_to_loki: true
+
+services:
+  - name: digitalmarket
+    type: web_api
+    weights:
+      latency: 0.25
+      error: 0.20
+      functional: 0.20
+      resource: 0.15
+      anomaly: 0.10
+      user_impact: 0.10
+    thresholds:
+      p95_baseline_ms: 500
+      error_rate_max: 0.05
+
+  - name: P2A
+    type: realtime_sms
+    weights:
+      latency: 0.30
+      error: 0.25
+      functional: 0.15
+      resource: 0.10
+      anomaly: 0.10
+      user_impact: 0.10
+    thresholds:
+      p95_baseline_ms: 200
+      error_rate_max: 0.03
+
+  - name: SMSMO
+    type: realtime_sms
+    weights:
+      latency: 0.25
+      error: 0.25
+      functional: 0.20
+      resource: 0.10
+      anomaly: 0.10
+      user_impact: 0.10
+    thresholds:
+      p95_baseline_ms: 300
+      error_rate_max: 0.05

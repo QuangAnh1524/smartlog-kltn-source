@@ -1,0 +1,196 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "HealthScore hiện tại",
+      "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+      "id": 1,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(last_over_time({service=\"$service\", level=\"SCORE\"} | json total_score | unwrap total_score | __error__=\"\" [15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background", "graphMode": "none"},
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {"mode": "absolute", "steps": [
+            {"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}
+          ]},
+          "unit": "short", "min": 0, "max": 100
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Error Rate (15m) %",
+      "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+      "id": 2,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "100 * sum(rate({service=\"$service\", level=\"ERROR\"}[15m])) / sum(rate({service=\"$service\"}[15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}},
+      "fieldConfig": {"defaults": {"unit": "percent", "decimals": 2}}
+    },
+    {
+      "type": "stat",
+      "title": "Tổng log (15m)",
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+      "id": 3,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(count_over_time({service=\"$service\"}[15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}},
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "type": "stat",
+      "title": "Throughput (events/s)",
+      "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+      "id": 4,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(rate({service=\"$service\", level!=\"SCORE\"}[1m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1}}
+    },
+    {
+      "type": "stat",
+      "title": "Latency Score",
+      "gridPos": {"h": 5, "w": 4, "x": 0, "y": 4},
+      "id": 11,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(last_over_time({service=\"$service\", level=\"SCORE\"} | json s_latency | unwrap s_latency | __error__=\"\" [15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}]}}}
+    },
+    {
+      "type": "stat",
+      "title": "Error Score",
+      "gridPos": {"h": 5, "w": 4, "x": 4, "y": 4},
+      "id": 12,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(last_over_time({service=\"$service\", level=\"SCORE\"} | json s_error | unwrap s_error | __error__=\"\" [15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}]}}}
+    },
+    {
+      "type": "stat",
+      "title": "Functional Score",
+      "gridPos": {"h": 5, "w": 4, "x": 8, "y": 4},
+      "id": 13,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(last_over_time({service=\"$service\", level=\"SCORE\"} | json s_functional | unwrap s_functional | __error__=\"\" [15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}]}}}
+    },
+    {
+      "type": "stat",
+      "title": "Resource Score",
+      "gridPos": {"h": 5, "w": 4, "x": 12, "y": 4},
+      "id": 14,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(last_over_time({service=\"$service\", level=\"SCORE\"} | json s_resource | unwrap s_resource | __error__=\"\" [15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}]}}}
+    },
+    {
+      "type": "stat",
+      "title": "Anomaly Score",
+      "gridPos": {"h": 5, "w": 4, "x": 16, "y": 4},
+      "id": 15,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(last_over_time({service=\"$service\", level=\"SCORE\"} | json s_anomaly | unwrap s_anomaly | __error__=\"\" [15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}]}}}
+    },
+    {
+      "type": "stat",
+      "title": "User Impact Score",
+      "gridPos": {"h": 5, "w": 4, "x": 20, "y": 4},
+      "id": 16,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(last_over_time({service=\"$service\", level=\"SCORE\"} | json s_user_impact | unwrap s_user_impact | __error__=\"\" [15m]))", "refId": "A", "queryType": "instant", "instant": true}
+      ],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background"},
+      "fieldConfig": {"defaults": {"min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}]}}}
+    },
+    {
+      "type": "timeseries",
+      "title": "Total Score timeline",
+      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 9},
+      "id": 6,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "avg by (service) (avg_over_time({service=\"$service\", level=\"SCORE\"} | json total_score | unwrap total_score | __error__=\"\" [5m]))", "refId": "A", "legendFormat": "{{service}}"}
+      ],
+      "fieldConfig": {"defaults": {"min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [
+        {"color": "red", "value": 0}, {"color": "orange", "value": 60}, {"color": "green", "value": 75}
+      ]}, "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 20}}}
+    },
+    {
+      "type": "timeseries",
+      "title": "Log volume (events/s)",
+      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 9},
+      "id": 8,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "sum(rate({service=\"$service\", level!=\"SCORE\"}[1m]))", "refId": "A", "legendFormat": "{{service}}"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 30}}}
+    },
+    {
+      "type": "logs",
+      "title": "Live Tail (level=ERROR)",
+      "gridPos": {"h": 12, "w": 24, "x": 0, "y": 19},
+      "id": 7,
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {"expr": "{service=\"$service\", level=\"ERROR\"}", "refId": "A"}
+      ],
+      "options": {"showTime": true, "showLabels": true, "wrapLogMessage": true, "sortOrder": "Descending"}
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 38,
+  "style": "light",
+  "tags": ["smartlog", "drilldown"],
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Dịch vụ",
+        "type": "query",
+        "datasource": {"type": "loki", "uid": "loki"},
+        "query": "label_values(service)",
+        "current": {"text": "digitalmarket", "value": "digitalmarket"},
+        "refresh": 2,
+        "includeAll": false,
+        "multi": false
+      }
+    ]
+  },
+  "time": {"from": "now-1h", "to": "now"},
+  "timezone": "Asia/Ho_Chi_Minh",
+  "title": "02. Service Drill-down",
+  "uid": "smartlog-drilldown",
+  "version": 3
+}

@@ -1,0 +1,89 @@
+# =============================================================
+# VECTOR AGENT — Đọc log từ host, gắn metadata, đẩy Kafka
+# =============================================================
+
+data_dir = "/var/lib/vector"
+
+# -------------------------------------------------------------
+# 1. SOURCE — Đọc live log của 3 dịch vụ
+# -------------------------------------------------------------
+[sources.app_logs]
+type = "file"
+include = [
+  "/var/log/apps/digitalmarket/live.log",
+  "/var/log/apps/P2A/live.log",
+  "/var/log/apps/SMSMO/live.log"
+]
+read_from = "beginning"
+
+[sources.app_logs.multiline]
+start_pattern = '^\d{4}-\d{2}-\d{2}|^\d{2}/\d{2}/\d{4}'
+condition_pattern = '^(\s|REQUEST|RESPONSE|\*+|\+)'
+mode = "continue_through"
+timeout_ms = 1000
+
+[sources.app_logs.fingerprint]
+strategy = "checksum"
+ignored_header_bytes = 0
+lines = 1
+
+# -------------------------------------------------------------
+# 2. TRANSFORM — Gắn metadata
+# -------------------------------------------------------------
+[transforms.add_metadata]
+type = "remap"
+inputs = ["app_logs"]
+source = '''
+  .raw_message = .message
+
+  # Suy luận service_name bằng Regex từ đường dẫn /var/log/apps/<service>/*
+  file_path = string!(.file)
+  svc_parsed, svc_err = parse_regex(file_path, r'/var/log/apps/(?P<svc>[^/]+)/')
+  if svc_err == null {
+      .service_name = svc_parsed.svc
+  } else {
+      .service_name = "unknown"
+  }
+
+  .log_source = "application"
+  .source_host = get_hostname!()
+  .ingest_timestamp = to_string(now())
+'''
+
+# -------------------------------------------------------------
+# 2.5. FILTER — Bỏ dòng rỗng
+# -------------------------------------------------------------
+[transforms.filter_empty]
+type = "filter"
+inputs = ["add_metadata"]
+condition = '''
+  msg = to_string(.message) ?? ""
+  length(msg) > 0
+'''
+
+# -------------------------------------------------------------
+# 3. SINK — Đẩy Kafka topic raw-logs
+# -------------------------------------------------------------
+[sinks.to_kafka]
+type = "kafka"
+inputs = ["filter_empty"]
+bootstrap_servers = "kafka:9092"
+topic = "raw-logs"
+
+[sinks.to_kafka.encoding]
+codec = "json"
+
+[sinks.to_kafka.buffer]
+type = "disk"
+max_size = 536870912        # 512 MB
+when_full = "block"
+
+[sinks.to_kafka.healthcheck]
+enabled = true
+
+# -------------------------------------------------------------
+# API/metrics (debug)
+# -------------------------------------------------------------
+[api]
+enabled = true
+address = "0.0.0.0:8687"

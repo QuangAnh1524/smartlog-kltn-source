@@ -1,0 +1,17 @@
+.env
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Runtime data mounted/created by Docker or local experiments
+kafka/
+minio/
+sample-logs/*
+!sample-logs/.gitkeep
+
+# IDE/editor files
+.idea/
+.vscode/
